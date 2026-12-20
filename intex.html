@@ -1,0 +1,112 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>PulseNSE — Live Market Breadth & RS</title>
+  <style>
+    :root { --bg:#0b0f17; --card:#131a26; --border:#232f42; --text:#e6edf7; --muted:#8fa1b8; --green:#10b981; --red:#ef4444; --accent:#38bdf8; }
+    body { margin:0; font-family:Inter,system-ui,sans-serif; background:var(--bg); color:var(--text); padding:20px; }
+    .wrap { max-width:1180px; margin:0 auto; }
+    header { display:flex; flex-wrap:wrap; justify-content:space-between; align-items:center; gap:12px; margin-bottom:20px; }
+    h1 { margin:0; font-size:1.5rem; } .sub { color:var(--muted); font-size:.9rem; }
+    .pill { background:var(--card); border:1px solid var(--border); padding:8px 12px; border-radius:999px; font-size:.85rem; }
+    .controls { display:flex; flex-wrap:wrap; gap:10px; margin-bottom:16px; }
+    input, button { background:var(--card); color:var(--text); border:1px solid var(--border); padding:8px 12px; border-radius:8px; font-size:.9rem; }
+    button { cursor:pointer; } button.active { border-color:var(--accent); color:var(--accent); }
+    table { width:100%; border-collapse:collapse; background:var(--card); border-radius:12px; overflow:hidden; border:1px solid var(--border); }
+    th, td { padding:12px 14px; text-align:left; border-bottom:1px solid var(--border); font-size:.9rem; }
+    th { color:var(--muted); font-weight:600; cursor:pointer; }
+    .pos { color:var(--green); font-weight:600; } .neg { color:var(--red); font-weight:600; }
+    .fii { display:grid; grid-template-columns:repeat(auto-fit,minmax(220px,1fr)); gap:12px; margin-bottom:16px; }
+    .card { background:var(--card); border:1px solid var(--border); border-radius:12px; padding:14px; }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <header>
+      <div>
+        <h1>PulseNSE <span style="color:var(--accent)">Live</span></h1>
+        <div class="sub">Auto-synced weekdays at 16:30 IST via GitHub Actions</div>
+      </div>
+      <div class="pill" id="updated">Loading latest NSE snapshot...</div>
+    </header>
+
+    <div class="fii" id="fiiBox"></div>
+
+    <div class="controls">
+      <input id="search" type="text" placeholder="Search index (e.g., NIFTY IT, BANK)..." />
+      <button id="btnRs" type="button">Only Outperforming Nifty (RS &gt; 0)</button>
+    </div>
+
+    <table>
+      <thead>
+        <tr>
+          <th data-k="name">Index</th>
+          <th data-k="last">Last</th>
+          <th data-k="change_pct">Daily %</th>
+          <th data-k="rs_vs_nifty">RS vs Nifty 50</th>
+          <th>Adv / Dec</th>
+        </tr>
+      </thead>
+      <tbody id="rows"></tbody>
+    </table>
+  </div>
+
+  <script>
+    let all = [], onlyRs = false, sortKey = 'rs_vs_nifty', sortAsc = false;
+
+    async function load() {
+      try {
+        const res = await fetch('./data.json?t=' + Date.now());
+        if (!res.ok) throw new Error('data.json not generated yet');
+        const data = await res.json();
+        document.getElementById('updated').textContent = `Last Sync: ${data.updated_at} | Nifty 50: ${data.nifty_50_change_pct}%`;
+        all = data.indices || [];
+        renderFii(data.fii_dii || []);
+        render();
+      } catch (e) {
+        document.getElementById('updated').textContent = 'Run the GitHub Action once to generate data.json';
+      }
+    }
+
+    function renderFii(items) {
+      const box = document.getElementById('fiiBox');
+      box.innerHTML = items.map(x => `
+        <div class="card">
+          <div class="sub">${x.category || ''}</div>
+          <div style="font-size:1.1rem;font-weight:600;margin-top:4px;">Net: <span class="${Number(x.netValue)>=0?'pos':'neg'}">₹${x.netValue} Cr</span></div>
+          <div class="sub" style="margin-top:4px;">Buy: ₹${x.buyValue} Cr | Sell: ₹${x.sellValue} Cr</div>
+        </div>
+      `).join('');
+    }
+
+    function render() {
+      const q = document.getElementById('search').value.toLowerCase();
+      let list = all.filter(i => i.name.toLowerCase().includes(q));
+      if (onlyRs) list = list.filter(i => i.rs_vs_nifty > 0);
+      list.sort((a, b) => sortAsc ? (a[sortKey] > b[sortKey] ? 1 : -1) : (a[sortKey] < b[sortKey] ? 1 : -1));
+      document.getElementById('rows').innerHTML = list.map(i => `
+        <tr>
+          <td><strong>${i.name}</strong><div class="sub">${i.category}</div></td>
+          <td>${i.last.toLocaleString('en-IN')}</td>
+          <td class="${i.change_pct>=0?'pos':'neg'}">${i.change_pct>0?'+':''}${i.change_pct}%</td>
+          <td class="${i.rs_vs_nifty>=0?'pos':'neg'}">${i.rs_vs_nifty>0?'+':''}${i.rs_vs_nifty}%</td>
+          <td><span class="pos">${i.advances}</span> / <span class="neg">${i.declines}</span></td>
+        </tr>
+      `).join('');
+    }
+
+    document.getElementById('search').oninput = render;
+    document.getElementById('btnRs').onclick = (e) => { onlyRs = !onlyRs; e.target.classList.toggle('active', onlyRs); render(); };
+    document.querySelectorAll('th[data-k]').forEach(th => th.onclick = () => {
+      const k = th.dataset.k;
+      sortAsc = (sortKey === k) ? !sortAsc : false;
+      sortKey = k;
+      render();
+    });
+
+    load();
+  </script>
+</body>
+</html>
